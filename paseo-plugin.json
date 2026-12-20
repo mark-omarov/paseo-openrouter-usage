@@ -1,0 +1,9 @@
+{
+  "id": "paseo-openrouter-usage",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.1"
+  },
+  "name": "OpenRouter Usage",
+  "description": "Shows your OpenRouter credit balance and API key limits in Paseo's Usage list, reading the key from OpenCode's credential store."
+}
