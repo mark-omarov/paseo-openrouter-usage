@@ -9,6 +9,8 @@ import {
   type UsageBalance,
   type UsageDetail,
   type UsageReport,
+  type UsageWindow,
+  windowFromUsedPct,
 } from "@getpaseo/plugin/server/usage";
 import { getCredits, getKeyInfo } from "./server/api";
 import { openCodeDbPath, readOpenRouterKey } from "./server/credentials";
@@ -20,7 +22,6 @@ function discoverAccount(dbPath: string, harness?: string): UsageAccount[] {
   return [
     {
       key: hashAccountKey(`openrouter:${dbPath}`),
-      label: "OpenRouter",
       ...(harness ? { harness } : {}),
       provider: "opencode",
       input: { dbPath },
@@ -82,23 +83,33 @@ async function report(value: unknown): Promise<UsageReport> {
     });
   }
 
-  if (info.info.rate_limit) {
+  if (info.info.rate_limit && info.info.rate_limit.requests >= 0) {
     details.push({
       id: "rate-limit",
       label: "Rate limit",
-      value:
-        info.info.rate_limit.requests < 0
-          ? "Unlimited"
-          : `${info.info.rate_limit.requests} requests per ${info.info.rate_limit.interval}`,
+      value: `${info.info.rate_limit.requests} requests per ${info.info.rate_limit.interval}`,
     });
   }
   if (info.info.is_free_tier) {
     details.push({ id: "tier", label: "Tier", value: "Free" });
   }
 
+  const windows: UsageWindow[] = [];
+  if (credits) {
+    windows.push(
+      windowFromUsedPct({
+        id: "credits",
+        label: "Credits",
+        shortLabel: "cr",
+        summary: true,
+        utilizationPct: usedPctOf(credits.total_usage, credits.total_credits),
+      }),
+    );
+  }
+
   return {
     status: "available",
-    windows: [],
+    windows,
     balances,
     details,
   };
