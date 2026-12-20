@@ -100,7 +100,7 @@ async function report(value: unknown): Promise<UsageReport> {
       windowFromUsedPct({
         id: "credits",
         label: "Credits",
-        shortLabel: "cr",
+        shortLabel: "",
         summary: true,
         utilizationPct: usedPctOf(credits.total_usage, credits.total_credits),
       }),
