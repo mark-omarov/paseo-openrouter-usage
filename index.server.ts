@@ -82,14 +82,14 @@ async function report(value: unknown): Promise<UsageReport> {
     });
   }
 
-  if (info.info.label) {
-    details.push({ id: "key-label", label: "API key", value: info.info.label });
-  }
   if (info.info.rate_limit) {
     details.push({
       id: "rate-limit",
       label: "Rate limit",
-      value: `${info.info.rate_limit.requests} requests per ${info.info.rate_limit.interval}`,
+      value:
+        info.info.rate_limit.requests < 0
+          ? "Unlimited"
+          : `${info.info.rate_limit.requests} requests per ${info.info.rate_limit.interval}`,
     });
   }
   if (info.info.is_free_tier) {
@@ -98,7 +98,6 @@ async function report(value: unknown): Promise<UsageReport> {
 
   return {
     status: "available",
-    planLabel: "OpenRouter",
     windows: [],
     balances,
     details,
