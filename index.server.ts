@@ -119,6 +119,7 @@ export default function contribute(server: PluginServerContext) {
   server.registerUsageSource({
     id: "openrouter",
     label: "OpenRouter",
+    icon: "icon.svg",
     providers: ["opencode"],
     input,
     discover: async (scope) => {
