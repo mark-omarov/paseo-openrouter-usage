@@ -2,7 +2,7 @@
 
 OpenRouter credits, key limits, and spend in [Paseo](https://paseo.sh). Uses your existing OpenCode sign-in when available, so there is no second key to configure.
 
-![OpenRouter credits and monthly key limit in Paseo](assets/hero.png)
+![Illustration of OpenRouter credits and a monthly key limit in Paseo](assets/hero.png)
 
 ## Install
 
@@ -54,6 +54,6 @@ paseo plugin install "$PWD"
 paseo plugin reload paseo-openrouter-usage
 ```
 
-The images in `assets/` use sample data. Their editable SVG sources are in `assets/src/`.
+The hero illustration uses sample data. `assets/settings.png` is a capture of the real settings screen, cropped to exclude host details. Editable SVG sources for the icon and hero are in `assets/src/`.
 
 [Listing overview](OVERVIEW.md) · [License](LICENSE)
