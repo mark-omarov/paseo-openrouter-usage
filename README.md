@@ -1,6 +1,6 @@
 # OpenRouter Usage
 
-OpenRouter credits, key limits, and spend in [Paseo](https://paseo.sh). Uses your existing OpenCode sign-in when available, so there is no second key to configure.
+[OpenRouter](https://openrouter.ai) credits, key limits, and spend in [Paseo](https://paseo.sh). Uses your existing OpenCode sign-in when available, so there is no second key to configure.
 
 ![Illustration of OpenRouter credits and a monthly key limit in Paseo](assets/hero.png)
 
