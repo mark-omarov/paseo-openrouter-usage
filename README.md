@@ -54,6 +54,6 @@ paseo plugin install "$PWD"
 paseo plugin reload paseo-openrouter-usage
 ```
 
-The hero illustration uses sample data. `assets/settings.png` is a capture of the real settings screen, cropped to exclude host details. Editable SVG sources for the icon and hero are in `assets/src/`.
+The hero illustration uses sample data. `assets/settings.png` is a dark-mode capture of the real settings screen, cropped to exclude host details. Editable SVG sources for the icon and hero are in `assets/src/`.
 
 [Listing overview](OVERVIEW.md) · [License](LICENSE)
