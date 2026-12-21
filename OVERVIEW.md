@@ -10,7 +10,7 @@ Automatic credential discovery checks, in order:
 2. OpenCode's credential store, including `auth.json` for older OpenCode versions.
 3. `OPENROUTER_API_KEY` and `OPENROUTER_MANAGEMENT_KEY` in the daemon environment.
 
-You can restrict discovery to OpenCode or saved keys. Keys saved in settings are verified with OpenRouter before they are stored in `~/.config/paseo-openrouter-usage/keys.json` with owner-only permissions. `XDG_CONFIG_HOME` changes that location. Environment variables must be set where the daemon starts.
+You can restrict discovery to OpenCode or saved keys. Keys saved in settings are verified with OpenRouter before they are stored in `~/.config/paseo-openrouter-usage/keys.json` with owner-only file permissions where supported. `XDG_CONFIG_HOME` changes that location. Environment variables must be set where the daemon starts.
 
 A management key is optional. It is useful for organization accounts where an ordinary member key can read its own usage but cannot read account-wide credits.
 

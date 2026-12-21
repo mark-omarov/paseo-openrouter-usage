@@ -34,7 +34,7 @@ Automatic mode checks these sources in order:
 2. OpenCode's credential store, including `auth.json` for older OpenCode versions.
 3. `OPENROUTER_API_KEY` and `OPENROUTER_MANAGEMENT_KEY` in the daemon environment.
 
-You can restrict the source to OpenCode or saved keys. Saved keys are verified with OpenRouter before they are written to `~/.config/paseo-openrouter-usage/keys.json` with owner-only permissions. `XDG_CONFIG_HOME` changes that location.
+You can restrict the source to OpenCode or saved keys. Saved keys are verified with OpenRouter before they are written to `~/.config/paseo-openrouter-usage/keys.json` with owner-only file permissions where supported. `XDG_CONFIG_HOME` changes that location.
 
 A management key is optional. Add one only if your organization does not allow the active API key to read account credits.
 
