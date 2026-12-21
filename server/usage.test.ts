@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { defaultUsageSettings, type UsageSettings } from "../shared/contracts.ts";
-import { resolveSavedKeysPath } from "./credentials.ts";
+import { readSavedKeys, resolveOpenCodePaths, resolveSavedKeysPath } from "./credentials.ts";
 import { createOpenRouterService } from "./usage.ts";
 
 async function withTempDirs(fn: (dirs: { dataHome: string; configHome: string }) => Promise<void>) {
@@ -28,7 +28,7 @@ function seedOpenCodeDb(
     integrationId: string | null;
     label: string;
     value: string;
-    active: number;
+    active: number | null;
     timeUpdated: number;
   }>,
 ) {
@@ -78,7 +78,7 @@ test("discovers OpenCode credential by integration_id and computes resetting key
         integrationId: "openrouter",
         label: "Team key",
         value: JSON.stringify({ key: "sk-or-v1-valid" }),
-        active: 1,
+        active: null,
         timeUpdated: 100,
       },
     ]);
@@ -390,5 +390,146 @@ test("scopes session discovery strictly to sessions targeting OpenRouter", async
       },
     });
     assert.deepEqual(mismatchedCodexProxy, []);
+  });
+});
+
+test("does not resurrect a removed OpenCode v2 credential from stale auth.json", async () => {
+  await withTempDirs(async ({ dataHome, configHome }) => {
+    seedOpenCodeDb(join(dataHome, "opencode", "opencode.db"), []);
+    await writeFile(
+      join(dataHome, "opencode", "auth.json"),
+      JSON.stringify({ openrouter: { key: "sk-or-stale" } }),
+    );
+    const service = createOpenRouterService({
+      env: { XDG_DATA_HOME: dataHome, XDG_CONFIG_HOME: configHome },
+    });
+    assert.deepEqual(await service.usageSource.discover({ kind: "global" }), []);
+  });
+});
+
+test("resolves OpenCode database overrides like OpenCode", () => {
+  const env = { HOME: "/home/example", OPENCODE_DB: "custom.db" };
+  assert.deepEqual(resolveOpenCodePaths(env), {
+    dbPath: "/home/example/.local/share/opencode/custom.db",
+    authPath: "/home/example/.local/share/opencode/auth.json",
+  });
+  assert.equal(
+    resolveOpenCodePaths({ ...env, OPENCODE_DB: "/var/lib/opencode/custom.db" }).dbPath,
+    "/var/lib/opencode/custom.db",
+  );
+  assert.equal(resolveOpenCodePaths({ ...env, OPENCODE_DB: ":memory:" }).dbPath, ":memory:");
+});
+
+test("matches OpenCode sessions to the credential they actually use", async () => {
+  await withTempDirs(async ({ dataHome, configHome }) => {
+    const otherDataHome = join(dataHome, "other");
+    await mkdir(join(otherDataHome, "opencode"), { recursive: true });
+    seedOpenCodeDb(join(dataHome, "opencode", "opencode.db"), [
+      {
+        id: "a",
+        integrationId: "openrouter",
+        label: "Account A",
+        value: JSON.stringify({ key: "sk-or-a" }),
+        active: 1,
+        timeUpdated: 100,
+      },
+    ]);
+    seedOpenCodeDb(join(otherDataHome, "opencode", "opencode.db"), [
+      {
+        id: "b",
+        integrationId: "openrouter",
+        label: "Account B",
+        value: JSON.stringify({ key: "sk-or-b" }),
+        active: 1,
+        timeUpdated: 100,
+      },
+    ]);
+
+    const tokens: string[] = [];
+    const fetchMock: typeof fetch = async (input, init) => {
+      tokens.push(new Headers(init?.headers).get("authorization") ?? "");
+      if (String(input).endsWith("/credits")) {
+        return new Response(
+          JSON.stringify({ data: { total_credits: 10, total_usage: 2 } }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ data: { usage: 2, limit: null, limit_remaining: null } }),
+        { status: 200 },
+      );
+    };
+    const env = { XDG_DATA_HOME: dataHome, XDG_CONFIG_HOME: configHome };
+    const service = createOpenRouterService({ env, fetchImpl: fetchMock });
+    const [globalAccount] = await service.usageSource.discover({ kind: "global" });
+    assert.ok(globalAccount);
+
+    const mismatched = await service.usageSource.discover({
+      kind: "session",
+      provider: "opencode",
+      model: "openrouter/anthropic/claude-sonnet-4",
+      env: { ...env, OPENROUTER_API_KEY: "sk-or-other" },
+    });
+    assert.deepEqual(mismatched, []);
+
+    const [otherStoreAccount] = await service.usageSource.discover({
+      kind: "session",
+      provider: "opencode",
+      model: "openrouter/anthropic/claude-sonnet-4",
+      env: { ...env, XDG_DATA_HOME: otherDataHome },
+    });
+    assert.ok(otherStoreAccount);
+    assert.notEqual(otherStoreAccount.key, globalAccount.key);
+    const report = await service.usageSource.fetch(otherStoreAccount.input);
+    assert.equal(report.status, "available");
+    assert.deepEqual([...new Set(tokens)], ["Bearer sk-or-b"]);
+  });
+});
+
+test("does not session-match management-only credentials", async () => {
+  await withTempDirs(async ({ dataHome, configHome }) => {
+    const env = {
+      XDG_DATA_HOME: dataHome,
+      XDG_CONFIG_HOME: configHome,
+      OPENROUTER_MANAGEMENT_KEY: "sk-or-management",
+    };
+    const service = createOpenRouterService({ env });
+    assert.equal((await service.usageSource.discover({ kind: "global" })).length, 1);
+    assert.deepEqual(
+      await service.usageSource.discover({
+        kind: "session",
+        provider: "opencode",
+        model: "openrouter/anthropic/claude-sonnet-4",
+        env,
+      }),
+      [],
+    );
+  });
+});
+
+test("serializes concurrent saved-key mutations", async () => {
+  await withTempDirs(async ({ dataHome, configHome }) => {
+    const env = { XDG_DATA_HOME: dataHome, XDG_CONFIG_HOME: configHome };
+    const fetchMock: typeof fetch = async (input) => {
+      if (String(input).endsWith("/credits")) {
+        return new Response(
+          JSON.stringify({ data: { total_credits: 10, total_usage: 2 } }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ data: { usage: 2, limit: null, limit_remaining: null } }),
+        { status: 200 },
+      );
+    };
+    const service = createOpenRouterService({ env, fetchImpl: fetchMock });
+    await Promise.all([
+      service.saveCredential({ kind: "apiKey", key: "sk-or-api" }),
+      service.saveCredential({ kind: "managementKey", key: "sk-or-management" }),
+    ]);
+    assert.deepEqual(await readSavedKeys(resolveSavedKeysPath(env)), {
+      apiKey: "sk-or-api",
+      managementKey: "sk-or-management",
+    });
   });
 });

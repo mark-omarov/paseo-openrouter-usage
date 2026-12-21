@@ -10,7 +10,7 @@ Automatic credential discovery checks, in order:
 2. OpenCode's credential store, including `auth.json` for older OpenCode versions.
 3. `OPENROUTER_API_KEY` and `OPENROUTER_MANAGEMENT_KEY` in the daemon environment.
 
-You can restrict discovery to OpenCode or saved keys. Keys saved in settings are verified with OpenRouter before they are stored in `~/.config/paseo-openrouter-usage/keys.json` with owner-only file permissions where supported. `XDG_CONFIG_HOME` changes that location. Environment variables must be set where the daemon starts.
+You can restrict discovery to OpenCode or saved keys. Keys saved in settings are verified with OpenRouter before they are stored in `~/.config/paseo-openrouter-usage/keys.json` with owner-only file permissions where supported. `XDG_CONFIG_HOME` changes that location. On Windows, the default is `%APPDATA%\paseo-openrouter-usage\keys.json`. Environment variables must be set where the daemon starts.
 
 A management key is optional. It is useful for organization accounts where an ordinary member key can read its own usage but cannot read account-wide credits.
 
@@ -23,10 +23,10 @@ A management key is optional. It is useful for organization accounts where an or
 
 The credits percentage meter is selected for the sidebar summary by default. You can turn it off and pin other balances from Paseo's Usage controls.
 
-An agent's usage popover shows the account when the session uses the configured key. This covers OpenCode sessions using an `openrouter/` model and other providers whose OpenAI-compatible or Anthropic-compatible base URL points to OpenRouter with the same key. Sessions using another key or provider are not matched.
+For OpenCode, an agent's usage popover reads the session's own credential store. An explicit session key must match a configured source, and a different session store is reported as its own account. For other providers, the session must route to OpenRouter with the active API key. Management-only credentials are never matched to an agent.
 
 ## Data access and limits
 
-The plugin reads the selected credential on the daemon host and sends it only to `https://openrouter.ai` for `GET /api/v1/key` and `GET /api/v1/credits`. Keys are not included in usage reports, status responses, or logs. The plugin does not read conversations, workspace files, or credentials for other services.
+Usage requests read only the selected credential source on the daemon host and send that key only to `https://openrouter.ai` for `GET /api/v1/key` and `GET /api/v1/credits`. The settings status separately checks which supported sources are present and returns only source names and booleans, never key values. Keys are not included in usage reports or logs. The plugin does not read conversations or workspace files, and does not use credentials for other services.
 
 Only one configured credential source is shown. Spend rows describe the active API key, not every key on the account. Credits describe the whole account. OpenRouter's API availability and response format determine what can be displayed. Keys without a spending limit or free-model quota omit those rows.

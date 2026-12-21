@@ -24,7 +24,7 @@ Open **Settings → Plugins → OpenRouter Usage** to choose what appears on the
 - Optional free-model daily request quota.
 - A credits meter in the sidebar summary. Other balances can be pinned from Usage.
 
-An agent's usage popover shows the same account when that session uses the configured OpenRouter key. This includes OpenCode sessions using an `openrouter/` model and other providers routing to OpenRouter with a matching key.
+For OpenCode, an agent's usage popover reads the session's own credential store. An explicit session key must match a configured source, and a different session store is reported as its own account. For other providers, the popover appears only when the session routes to OpenRouter with the active API key. Management-only credentials are never matched to an agent.
 
 ## Credentials
 
@@ -34,13 +34,13 @@ Automatic mode checks these sources in order:
 2. OpenCode's credential store, including `auth.json` for older OpenCode versions.
 3. `OPENROUTER_API_KEY` and `OPENROUTER_MANAGEMENT_KEY` in the daemon environment.
 
-You can restrict the source to OpenCode or saved keys. Saved keys are verified with OpenRouter before they are written to `~/.config/paseo-openrouter-usage/keys.json` with owner-only file permissions where supported. `XDG_CONFIG_HOME` changes that location.
+You can restrict the source to OpenCode or saved keys. Saved keys are verified with OpenRouter before they are written to `~/.config/paseo-openrouter-usage/keys.json` with owner-only file permissions where supported. `XDG_CONFIG_HOME` changes that location. On Windows, the default is `%APPDATA%\paseo-openrouter-usage\keys.json`.
 
 A management key is optional. Add one only if your organization does not allow the active API key to read account credits.
 
 ## Privacy
 
-The plugin reads only the selected OpenRouter credential and sends it to `https://openrouter.ai` for `GET /api/v1/key` and `GET /api/v1/credits`. Keys never appear in reports, settings status, or logs. It does not read conversations or workspace files, and does not use credentials for other services.
+Usage requests read only the selected credential source and send that key to `https://openrouter.ai` for `GET /api/v1/key` and `GET /api/v1/credits`. The settings status separately checks which supported sources are present, returning only source names and booleans, never key values. Keys never appear in reports or logs. The plugin does not read conversations or workspace files, and does not use credentials for other services.
 
 ## Development
 

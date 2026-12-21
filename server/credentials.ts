@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type {
@@ -36,6 +36,7 @@ export interface OpenCodePaths {
 
 export interface ResolvedCredentials {
   source: ActiveCredentialSource;
+  apiKeySource?: Exclude<ActiveCredentialSource, "none">;
   apiKey?: string;
   managementKey?: string;
   hasExplicitManagementKey: boolean;
@@ -46,12 +47,7 @@ function resolveHome(env: NodeJS.ProcessEnv): string {
 }
 
 function resolveDataHome(env: NodeJS.ProcessEnv): string {
-  if (env.XDG_DATA_HOME) return env.XDG_DATA_HOME;
-  const home = resolveHome(env);
-  if (process.platform === "win32") {
-    return env.LOCALAPPDATA || join(home, "AppData", "Local");
-  }
-  return join(home, ".local", "share");
+  return env.XDG_DATA_HOME || join(resolveHome(env), ".local", "share");
 }
 
 function resolveConfigHome(env: NodeJS.ProcessEnv): string {
@@ -64,10 +60,11 @@ function resolveConfigHome(env: NodeJS.ProcessEnv): string {
 }
 
 export function resolveOpenCodePaths(env: NodeJS.ProcessEnv = process.env): OpenCodePaths {
-  const dataHome = resolveDataHome(env);
+  const dataDir = join(resolveDataHome(env), "opencode");
+  const override = env.OPENCODE_DB ?? "opencode.db";
   return {
-    dbPath: env.OPENCODE_DB || join(dataHome, "opencode", "opencode.db"),
-    authPath: join(dataHome, "opencode", "auth.json"),
+    dbPath: override === ":memory:" ? override : resolve(dataDir, override),
+    authPath: join(dataDir, "auth.json"),
   };
 }
 
@@ -75,34 +72,46 @@ export function resolveSavedKeysPath(env: NodeJS.ProcessEnv = process.env): stri
   return join(resolveConfigHome(env), "paseo-openrouter-usage", "keys.json");
 }
 
-export function readOpenCodeDbKey(dbPath: string): string | undefined {
+interface OpenCodeDbCredential {
+  modern: boolean;
+  key?: string;
+}
+
+function readOpenCodeDbCredential(dbPath: string): OpenCodeDbCredential {
+  if (dbPath === ":memory:") return { modern: true };
   let db: DatabaseSync;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
   } catch {
-    return undefined;
+    return { modern: false };
   }
+  let modern = false;
   try {
+    const columns = db.prepare("pragma table_info(credential)").all() as Array<{ name: string }>;
+    modern = columns.some((column) => column.name === "integration_id");
+    if (!modern) return { modern: false };
     const rows = db
       .prepare(
         `select value from credential
-         where active = 1
+         where (active = 1 or active is null)
            and (lower(integration_id) = 'openrouter' or (integration_id is null and lower(label) like '%openrouter%'))
-         order by case when lower(integration_id) = 'openrouter' then 0 else 1 end, time_updated desc`,
+         order by case when active = 1 then 0 else 1 end,
+                  case when lower(integration_id) = 'openrouter' then 0 else 1 end,
+                  time_updated desc`,
       )
       .all() as Array<{ value: string }>;
     for (const row of rows) {
       try {
         const parsed = JSON.parse(row.value) as { key?: unknown };
         const key = typeof parsed.key === "string" ? parsed.key.trim() : "";
-        if (key.length > 0) return key;
+        if (key.length > 0) return { modern: true, key };
       } catch {
         continue;
       }
     }
-    return undefined;
+    return { modern: true };
   } catch {
-    return undefined;
+    return { modern };
   } finally {
     db.close();
   }
@@ -120,7 +129,9 @@ export async function readOpenCodeAuthFileKey(authPath: string): Promise<string 
 }
 
 export async function readOpenCodeKey(paths: OpenCodePaths): Promise<string | undefined> {
-  return readOpenCodeDbKey(paths.dbPath) ?? (await readOpenCodeAuthFileKey(paths.authPath));
+  const stored = readOpenCodeDbCredential(paths.dbPath);
+  if (stored.modern) return stored.key;
+  return readOpenCodeAuthFileKey(paths.authPath);
 }
 
 export async function readSavedKeys(keysPath: string): Promise<SavedKeys> {
@@ -164,25 +175,34 @@ export async function deleteSavedKey(keysPath: string, kind: CredentialKind): Pr
   await writeSavedKeys(keysPath, current);
 }
 
+let credentialMutationQueue: Promise<void> = Promise.resolve();
+
+export function serializeCredentialMutation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = credentialMutationQueue.then(operation, operation);
+  credentialMutationQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 export async function resolveCredentials(options: {
   mode: CredentialSource;
   hostEnv?: NodeJS.ProcessEnv;
   openCodePaths?: OpenCodePaths;
+  apiKeySource?: Exclude<ActiveCredentialSource, "none">;
 }): Promise<ResolvedCredentials> {
   const hostEnv = options.hostEnv ?? process.env;
-  const keysPath = resolveSavedKeysPath(hostEnv);
   const openCodePaths = options.openCodePaths ?? resolveOpenCodePaths(hostEnv);
-  const [saved, openCodeKey] = await Promise.all([
-    readSavedKeys(keysPath),
-    readOpenCodeKey(openCodePaths),
-  ]);
-  const envApiKey = hostEnv.OPENROUTER_API_KEY?.trim() || undefined;
-  const envManagementKey = hostEnv.OPENROUTER_MANAGEMENT_KEY?.trim() || undefined;
 
   if (options.mode === "saved") {
-    const hasSaved = Boolean(saved.apiKey || saved.managementKey);
+    if (options.apiKeySource && options.apiKeySource !== "saved") {
+      return { source: "none", hasExplicitManagementKey: false };
+    }
+    const saved = await readSavedKeys(resolveSavedKeysPath(hostEnv));
     return {
-      source: hasSaved ? "saved" : "none",
+      source: saved.apiKey || saved.managementKey ? "saved" : "none",
+      ...(saved.apiKey ? { apiKeySource: "saved" as const } : {}),
       apiKey: saved.apiKey,
       managementKey: saved.managementKey,
       hasExplicitManagementKey: Boolean(saved.managementKey),
@@ -190,44 +210,55 @@ export async function resolveCredentials(options: {
   }
 
   if (options.mode === "opencode") {
+    if (options.apiKeySource && options.apiKeySource !== "opencode") {
+      return { source: "none", hasExplicitManagementKey: false };
+    }
+    const openCodeKey = await readOpenCodeKey(openCodePaths);
     return {
       source: openCodeKey ? "opencode" : "none",
+      ...(openCodeKey ? { apiKeySource: "opencode" as const } : {}),
       apiKey: openCodeKey,
       managementKey: undefined,
       hasExplicitManagementKey: false,
     };
   }
 
-  if (saved.apiKey || saved.managementKey) {
-    return {
-      source: "saved",
-      apiKey: saved.apiKey ?? openCodeKey ?? envApiKey,
-      managementKey: saved.managementKey ?? envManagementKey,
-      hasExplicitManagementKey: Boolean(saved.managementKey ?? envManagementKey),
-    };
+  const [saved, openCodeKey] = await Promise.all([
+    readSavedKeys(resolveSavedKeysPath(hostEnv)),
+    readOpenCodeKey(openCodePaths),
+  ]);
+  const envApiKey = hostEnv.OPENROUTER_API_KEY?.trim() || undefined;
+  const envManagementKey = hostEnv.OPENROUTER_MANAGEMENT_KEY?.trim() || undefined;
+  const keys = {
+    saved: saved.apiKey,
+    opencode: openCodeKey,
+    env: envApiKey,
+  };
+  const apiKeySource =
+    options.apiKeySource ??
+    (saved.apiKey ? "saved" : openCodeKey ? "opencode" : envApiKey ? "env" : undefined);
+  const apiKey = apiKeySource ? keys[apiKeySource] : undefined;
+
+  if (options.apiKeySource && !apiKey) {
+    return { source: "none", hasExplicitManagementKey: false };
   }
 
-  if (openCodeKey) {
-    return {
-      source: "opencode",
-      apiKey: openCodeKey,
-      managementKey: envManagementKey,
-      hasExplicitManagementKey: Boolean(envManagementKey),
-    };
-  }
-
-  if (envApiKey || envManagementKey) {
-    return {
-      source: "env",
-      apiKey: envApiKey,
-      managementKey: envManagementKey,
-      hasExplicitManagementKey: Boolean(envManagementKey),
-    };
-  }
+  const managementKey = saved.managementKey ?? envManagementKey;
+  const source =
+    apiKey && apiKeySource
+      ? apiKeySource
+      : saved.managementKey
+        ? "saved"
+        : envManagementKey
+          ? "env"
+          : "none";
 
   return {
-    source: "none",
-    hasExplicitManagementKey: false,
+    source,
+    ...(apiKey && apiKeySource ? { apiKeySource } : {}),
+    apiKey,
+    managementKey,
+    hasExplicitManagementKey: Boolean(managementKey),
   };
 }
 

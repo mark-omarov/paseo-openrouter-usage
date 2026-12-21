@@ -29,16 +29,21 @@ import {
 import {
   deleteSavedKey,
   inspectCredentialStatus,
+  readOpenCodeKey,
+  readSavedKeys,
   resolveCredentials,
   resolveOpenCodePaths,
   resolveSavedKeysPath,
+  serializeCredentialMutation,
   writeSavedKey,
+  type SavedKeys,
 } from "./credentials.ts";
 
 const usageInputSchema = z
   .object({
     dataHome: z.string().optional(),
     dbPath: z.string().optional(),
+    apiKeySource: z.enum(["saved", "opencode", "env"]).optional(),
     rev: z.string(),
   })
   .strict();
@@ -251,13 +256,16 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
     });
     if (credentials.source === "none") return [];
 
-    const identity =
-      credentials.source === "opencode" ? openCodePaths.dbPath : credentials.source;
+    const identitySource = credentials.apiKeySource ?? credentials.source;
+    const identity = identitySource === "opencode" ? openCodePaths.dbPath : identitySource;
     return [
       {
         key: accountKeyFor(identity),
         provider: "opencode",
-        input: { rev: `${revision}:${keysGeneration}` } satisfies UsageInput,
+        input: {
+          rev: `${revision}:${keysGeneration}`,
+          ...(credentials.apiKeySource ? { apiKeySource: credentials.apiKeySource } : {}),
+        } satisfies UsageInput,
       },
     ];
   }
@@ -270,30 +278,53 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
 
     if (scope.provider === "opencode") {
       if (scope.model && !scope.model.startsWith("openrouter/")) return [];
-      const hostPaths = resolveOpenCodePaths(hostEnv);
       const sessionPaths = resolveOpenCodePaths({ ...hostEnv, ...scope.env });
-      const credentials = await resolveCredentials({
-        mode: settings.credentialSource,
-        hostEnv,
-        openCodePaths: sessionPaths,
-      });
-      if (credentials.source === "none") return [];
+      const [openCodeKey, saved]: [string | undefined, SavedKeys] = await Promise.all([
+        settings.credentialSource === "saved" ? undefined : readOpenCodeKey(sessionPaths),
+        settings.credentialSource === "opencode"
+          ? {}
+          : readSavedKeys(resolveSavedKeysPath(hostEnv)),
+      ]);
+      const envApiKey =
+        settings.credentialSource === "auto"
+          ? hostEnv.OPENROUTER_API_KEY?.trim() || undefined
+          : undefined;
+      const sessionToken = scope.env.OPENROUTER_API_KEY?.trim() || undefined;
+      let selected: "saved" | "opencode" | "env" | undefined;
+
+      if (sessionToken) {
+        if (settings.credentialSource !== "opencode" && saved.apiKey === sessionToken) {
+          selected = "saved";
+        } else if (settings.credentialSource !== "saved" && openCodeKey === sessionToken) {
+          selected = "opencode";
+        } else if (envApiKey === sessionToken) {
+          selected = "env";
+        }
+      } else if (openCodeKey && settings.credentialSource !== "saved") {
+        selected =
+          settings.credentialSource === "auto" && saved.apiKey === openCodeKey
+            ? "saved"
+            : "opencode";
+      }
+
+      if (!selected) return [];
 
       const customDataHome =
-        scope.env.XDG_DATA_HOME && scope.env.XDG_DATA_HOME !== hostEnv.XDG_DATA_HOME
+        selected === "opencode" &&
+        scope.env.XDG_DATA_HOME &&
+        scope.env.XDG_DATA_HOME !== hostEnv.XDG_DATA_HOME
           ? scope.env.XDG_DATA_HOME
           : undefined;
       const customDbPath =
-        scope.env.OPENCODE_DB && scope.env.OPENCODE_DB !== hostEnv.OPENCODE_DB
+        selected === "opencode" &&
+        scope.env.OPENCODE_DB &&
+        scope.env.OPENCODE_DB !== hostEnv.OPENCODE_DB
           ? scope.env.OPENCODE_DB
           : undefined;
-      const identity =
-        credentials.source === "opencode"
-          ? customDbPath || sessionPaths.dbPath || hostPaths.dbPath
-          : credentials.source;
-
+      const identity = selected === "opencode" ? sessionPaths.dbPath : selected;
       const input: UsageInput = {
         rev,
+        apiKeySource: selected,
         ...(customDataHome ? { dataHome: customDataHome } : {}),
         ...(customDbPath ? { dbPath: customDbPath } : {}),
       };
@@ -317,14 +348,17 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
       openCodePaths: hostPaths,
     });
     if (!credentials.apiKey || !tokens.includes(credentials.apiKey)) return [];
-    const identity =
-      credentials.source === "opencode" ? hostPaths.dbPath : credentials.source;
+    const identitySource = credentials.apiKeySource ?? credentials.source;
+    const identity = identitySource === "opencode" ? hostPaths.dbPath : identitySource;
 
     return [
       {
         key: accountKeyFor(identity),
         provider: scope.provider,
-        input: { rev } satisfies UsageInput,
+        input: {
+          rev,
+          ...(credentials.apiKeySource ? { apiKeySource: credentials.apiKeySource } : {}),
+        } satisfies UsageInput,
       },
     ];
   }
@@ -341,6 +375,7 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
       mode: settings.credentialSource,
       hostEnv,
       openCodePaths: resolveOpenCodePaths(scopedEnv),
+      ...(parsedInput.apiKeySource ? { apiKeySource: parsedInput.apiKeySource } : {}),
     });
 
     if (!credentials.apiKey && !credentials.managementKey) {
@@ -425,47 +460,51 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
       return inspectCredentialStatus({ mode: settings.credentialSource, hostEnv });
     },
     async saveCredential({ kind, key }) {
-      const trimmed = key.trim();
-      if (!trimmed) {
-        return { ok: false, error: "Enter an OpenRouter key before saving." };
-      }
-      try {
-        const check =
-          kind === "apiKey"
-            ? await fetchKeyInfo(trimmed, fetchImpl)
-            : await fetchCredits(trimmed, fetchImpl);
-        if (!check.ok) {
-          if (check.kind === "rejected") {
+      return serializeCredentialMutation(async () => {
+        const trimmed = key.trim();
+        if (!trimmed) {
+          return { ok: false, error: "Enter an OpenRouter key before saving." };
+        }
+        try {
+          const check =
+            kind === "apiKey"
+              ? await fetchKeyInfo(trimmed, fetchImpl)
+              : await fetchCredits(trimmed, fetchImpl);
+          if (!check.ok) {
+            if (check.kind === "rejected") {
+              return {
+                ok: false,
+                error:
+                  kind === "managementKey" && check.status === 403
+                    ? "OpenRouter rejected this key for account credits (HTTP 403). Create a management key in OpenRouter settings."
+                    : `OpenRouter rejected this key (HTTP ${check.status}).`,
+              };
+            }
             return {
               ok: false,
               error:
-                kind === "managementKey" && check.status === 403
-                  ? "OpenRouter rejected this key for account credits (HTTP 403). Create a management key in OpenRouter settings."
-                  : `OpenRouter rejected this key (HTTP ${check.status}).`,
+                check.kind === "http"
+                  ? `OpenRouter returned HTTP ${check.status}.`
+                  : "OpenRouter returned an unexpected response.",
             };
           }
+        } catch (error) {
           return {
             ok: false,
-            error:
-              check.kind === "http"
-                ? `OpenRouter returned HTTP ${check.status}.`
-                : "OpenRouter returned an unexpected response.",
+            error: error instanceof Error ? error.message : String(error),
           };
         }
-      } catch (error) {
-        return {
-          ok: false,
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
-      await writeSavedKey(resolveSavedKeysPath(hostEnv), kind, trimmed);
-      keysGeneration += 1;
-      return { ok: true };
+        await writeSavedKey(resolveSavedKeysPath(hostEnv), kind, trimmed);
+        keysGeneration += 1;
+        return { ok: true };
+      });
     },
     async removeCredential({ kind }) {
-      await deleteSavedKey(resolveSavedKeysPath(hostEnv), kind);
-      keysGeneration += 1;
-      return { ok: true };
+      return serializeCredentialMutation(async () => {
+        await deleteSavedKey(resolveSavedKeysPath(hostEnv), kind);
+        keysGeneration += 1;
+        return { ok: true };
+      });
     },
   };
 }
