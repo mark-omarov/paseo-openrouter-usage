@@ -277,7 +277,7 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
       if (scope.model && !scope.model.startsWith("openrouter/")) return [];
       const sessionPaths = resolveOpenCodePaths({ ...hostEnv, ...scope.env });
       const [openCodeKey, saved]: [string | undefined, SavedKeys] = await Promise.all([
-        settings.credentialSource === "saved" ? undefined : readOpenCodeKey(sessionPaths),
+        readOpenCodeKey(sessionPaths),
         settings.credentialSource === "opencode"
           ? {}
           : readSavedKeys(resolveSavedKeysPath(hostEnv)),
@@ -289,11 +289,15 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
       const sessionToken = scope.env.OPENROUTER_API_KEY?.trim() || undefined;
       let selected: "saved" | "opencode" | "env" | undefined;
 
-      if (openCodeKey && settings.credentialSource !== "saved") {
-        selected =
-          settings.credentialSource === "auto" && saved.apiKey === openCodeKey
-            ? "saved"
-            : "opencode";
+      if (openCodeKey) {
+        if (settings.credentialSource === "saved") {
+          selected = saved.apiKey === openCodeKey ? "saved" : undefined;
+        } else {
+          selected =
+            settings.credentialSource === "auto" && saved.apiKey === openCodeKey
+              ? "saved"
+              : "opencode";
+        }
       } else if (sessionToken) {
         if (settings.credentialSource !== "opencode" && saved.apiKey === sessionToken) {
           selected = "saved";

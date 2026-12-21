@@ -592,3 +592,49 @@ test("keeps global management keys but suppresses them for alternate OpenCode se
     assert.deepEqual(creditTokens, ["Bearer sk-or-b"]);
   });
 });
+
+test("saved-only mode does not override a different OpenCode store login", async () => {
+  await withTempDirs(async ({ dataHome, configHome }) => {
+    seedOpenCodeDb(join(dataHome, "opencode", "opencode.db"), [
+      {
+        id: "b",
+        integrationId: "openrouter",
+        label: "Account B",
+        value: JSON.stringify({ key: "sk-or-b" }),
+        active: 1,
+        timeUpdated: 100,
+      },
+    ]);
+    const env = { XDG_DATA_HOME: dataHome, XDG_CONFIG_HOME: configHome };
+    await mkdir(join(configHome, "paseo-openrouter-usage"), { recursive: true });
+    await writeFile(resolveSavedKeysPath(env), JSON.stringify({ apiKey: "sk-or-a" }));
+    const settings: UsageSettings = { ...defaultUsageSettings, credentialSource: "saved" };
+    const service = createOpenRouterService({
+      env,
+      getSettings: async () => ({ settings, revision: "saved-1" }),
+    });
+
+    assert.deepEqual(
+      await service.usageSource.discover({
+        kind: "session",
+        provider: "opencode",
+        model: "openrouter/anthropic/claude-sonnet-4",
+        env: { ...env, OPENROUTER_API_KEY: "sk-or-a" },
+      }),
+      [],
+    );
+
+    const emptyDataHome = join(dataHome, "empty");
+    const [fallback] = await service.usageSource.discover({
+      kind: "session",
+      provider: "opencode",
+      model: "openrouter/anthropic/claude-sonnet-4",
+      env: {
+        ...env,
+        XDG_DATA_HOME: emptyDataHome,
+        OPENROUTER_API_KEY: "sk-or-a",
+      },
+    });
+    assert.ok(fallback);
+  });
+});
