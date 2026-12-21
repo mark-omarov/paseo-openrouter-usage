@@ -1,22 +1,43 @@
 {
   "name": "paseo-openrouter-usage",
-  "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Track OpenRouter account credits, key spending limits, and period spend in Paseo's Usage view.",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "openrouter",
+    "opencode",
+    "usage"
+  ],
+  "homepage": "https://github.com/mark-omarov/paseo-openrouter-usage",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mark-omarov/paseo-openrouter-usage.git"
+  },
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
-    "icon.svg",
+    "LICENSE",
+    "assets/icon.svg",
+    "assets/*.png",
+    "index.client.tsx",
     "index.server.ts",
-    "index.server.tsx",
-    "server/"
+    "client/",
+    "server/",
+    "shared/",
+    "!**/*.test.ts"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test server/*.test.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.1",
     "@types/node": "^24.0.0",
+    "@types/react": "~19.2.0",
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   }

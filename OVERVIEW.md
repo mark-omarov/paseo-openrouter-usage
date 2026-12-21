@@ -1,29 +1,32 @@
-<!--
-OVERVIEW.md is required to list your plugin in the registry. Keep it beside
-paseo-plugin.json in your repository at the pinned commit and in your npm package.
-Replace this comment with useful facts before publishing.
+OpenRouter Usage adds your OpenRouter account credits, API key spending limit, and optional spend breakdowns to Paseo's Usage view. It also adds a settings screen for choosing the visible metrics and credential source.
 
-This overview is for people choosing a plugin in Paseo, on the plugin page under
-its install command. README assumes a GitHub audience and includes technical
-details, installation instructions, and badges. Long, AI-generated READMEs leave
-people reading past that material to understand what the plugin does.
+## Setup
 
-Write these parts in order, including only what helps someone decide to install:
+Requires Paseo 0.22.1 or later. Open **Settings → Plugins → OpenRouter Usage**, or run **OpenRouter Usage settings** from the Command Center.
 
-1. Describe what your plugin is and does in plain terms first.
-2. Explain how it works only when it is not obvious.
-3. Explain setup when needed: settings, accounts, tokens, providers, tools, or
-   other plugins. Include applicable daemon version and operating system
-   requirements. Setup guidance is allowed; installation instructions are not.
-4. Explain capabilities and settings worth understanding, what each option does,
-   what the plugin reads or sends and where, permissions, and known limits.
+Automatic credential discovery checks, in order:
 
-Length follows complexity; a theme needs one paragraph. Choose headings only
-when they help. Use sentence case and plain factual language, with no em dashes.
-Omit installation commands, badges, changelog, contributing or license sections,
-marketing, and unsupported claims. Avoid implementation filler such as empty
-cleanup functions, theme-token field lists, or lists of absent features.
+1. Keys saved in the plugin settings.
+2. OpenCode's credential store, including `auth.json` for older OpenCode versions.
+3. `OPENROUTER_API_KEY` and `OPENROUTER_MANAGEMENT_KEY` in the daemon environment.
 
-To translate the overview, add a whole copy beside this file named for the
-language, such as OVERVIEW.zh-CN.md. Readers in that language see it instead.
--->
+You can restrict discovery to OpenCode or saved keys. Keys saved in settings are verified with OpenRouter before they are stored in `~/.config/paseo-openrouter-usage/keys.json` with owner-only file permissions where supported. `XDG_CONFIG_HOME` changes that location. On Windows, the default is `%APPDATA%\paseo-openrouter-usage\keys.json`. Environment variables must be set where the daemon starts.
+
+A management key is optional. It is useful for organization accounts where an ordinary member key can read its own usage but cannot read account-wide credits.
+
+## What it shows
+
+- Account credits purchased, used, and remaining in USD.
+- The API key's spending limit, with a daily, weekly, or monthly label and reset time when OpenRouter reports one.
+- Optional spend today, this week, this month, and in total. Periods are UTC.
+- Optional daily free-model request usage and tier limit.
+
+The credits percentage meter is selected for the sidebar summary by default. You can turn it off and pin other balances from Paseo's Usage controls.
+
+For OpenCode, an agent's usage popover reads the session's own credential store. That store login takes precedence over a conflicting session environment key. Without a store login, an explicit session key must match a configured source. A different session store is reported as its own account. For other providers, the session must route to OpenRouter with the active API key. Management-only credentials are never matched to an agent. OpenCode session reports do not borrow a saved or environment management key; they use the session's own API key for both usage requests.
+
+## Data access and limits
+
+Usage requests read only the selected credential source on the daemon host and send that key only to `https://openrouter.ai` for `GET /api/v1/key` and `GET /api/v1/credits`. The settings status separately checks which supported sources are present and returns only source names and booleans, never key values. Keys are not included in usage reports or logs. The plugin does not read conversations or workspace files, and does not use credentials for other services.
+
+Only one configured credential source is shown. Spend rows describe the active API key, not every key on the account. Credits describe the whole account. OpenRouter's API availability and response format determine what can be displayed. Keys without a spending limit or free-model quota omit those rows.

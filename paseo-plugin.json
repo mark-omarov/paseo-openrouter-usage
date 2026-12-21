@@ -1,9 +1,13 @@
 {
   "id": "paseo-openrouter-usage",
-  "media": [],
+  "name": "OpenRouter Usage",
+  "description": "Shows OpenRouter credits, key limits, and spend in Paseo's Usage view, with automatic OpenCode credential discovery.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/hero.png",
+    "assets/settings.png"
+  ],
   "requirements": {
     "paseo": ">=0.22.1"
-  },
-  "name": "OpenRouter Usage",
-  "description": "Shows your OpenRouter credit balance and API key limits in Paseo's Usage list, reading the key from OpenCode's credential store."
+  }
 }
