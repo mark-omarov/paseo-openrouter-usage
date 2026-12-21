@@ -23,7 +23,7 @@ A management key is optional. It is useful for organization accounts where an or
 
 The credits percentage meter is selected for the sidebar summary by default. You can turn it off and pin other balances from Paseo's Usage controls.
 
-For OpenCode, an agent's usage popover reads the session's own credential store. An explicit session key must match a configured source, and a different session store is reported as its own account. For other providers, the session must route to OpenRouter with the active API key. Management-only credentials are never matched to an agent.
+For OpenCode, an agent's usage popover reads the session's own credential store. That store login takes precedence over a conflicting session environment key. Without a store login, an explicit session key must match a configured source. A different session store is reported as its own account. For other providers, the session must route to OpenRouter with the active API key. Management-only credentials are never matched to an agent. OpenCode session reports do not borrow a saved or environment management key; they use the session's own API key for both usage requests.
 
 ## Data access and limits
 

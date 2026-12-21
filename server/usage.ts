@@ -262,10 +262,7 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
       {
         key: accountKeyFor(identity),
         provider: "opencode",
-        input: {
-          rev: `${revision}:${keysGeneration}`,
-          ...(credentials.apiKeySource ? { apiKeySource: credentials.apiKeySource } : {}),
-        } satisfies UsageInput,
+        input: { rev: `${revision}:${keysGeneration}` } satisfies UsageInput,
       },
     ];
   }
@@ -292,19 +289,17 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
       const sessionToken = scope.env.OPENROUTER_API_KEY?.trim() || undefined;
       let selected: "saved" | "opencode" | "env" | undefined;
 
-      if (sessionToken) {
-        if (settings.credentialSource !== "opencode" && saved.apiKey === sessionToken) {
-          selected = "saved";
-        } else if (settings.credentialSource !== "saved" && openCodeKey === sessionToken) {
-          selected = "opencode";
-        } else if (envApiKey === sessionToken) {
-          selected = "env";
-        }
-      } else if (openCodeKey && settings.credentialSource !== "saved") {
+      if (openCodeKey && settings.credentialSource !== "saved") {
         selected =
           settings.credentialSource === "auto" && saved.apiKey === openCodeKey
             ? "saved"
             : "opencode";
+      } else if (sessionToken) {
+        if (settings.credentialSource !== "opencode" && saved.apiKey === sessionToken) {
+          selected = "saved";
+        } else if (envApiKey === sessionToken) {
+          selected = "env";
+        }
       }
 
       if (!selected) return [];

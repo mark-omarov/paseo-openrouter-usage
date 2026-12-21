@@ -24,7 +24,7 @@ Open **Settings → Plugins → OpenRouter Usage** to choose what appears on the
 - Optional free-model daily request quota.
 - A credits meter in the sidebar summary. Other balances can be pinned from Usage.
 
-For OpenCode, an agent's usage popover reads the session's own credential store. An explicit session key must match a configured source, and a different session store is reported as its own account. For other providers, the popover appears only when the session routes to OpenRouter with the active API key. Management-only credentials are never matched to an agent.
+For OpenCode, an agent's usage popover reads the session's own credential store. That store login takes precedence over a conflicting session environment key. Without a store login, an explicit session key must match a configured source. A different session store is reported as its own account. For other providers, the popover appears only when the session routes to OpenRouter with the active API key. Management-only credentials are never matched to an agent.
 
 ## Credentials
 
@@ -36,7 +36,7 @@ Automatic mode checks these sources in order:
 
 You can restrict the source to OpenCode or saved keys. Saved keys are verified with OpenRouter before they are written to `~/.config/paseo-openrouter-usage/keys.json` with owner-only file permissions where supported. `XDG_CONFIG_HOME` changes that location. On Windows, the default is `%APPDATA%\paseo-openrouter-usage\keys.json`.
 
-A management key is optional. Add one only if your organization does not allow the active API key to read account credits.
+A management key is optional. Add one only if your organization does not allow the active API key to read account credits. OpenCode session reports do not borrow a saved or environment management key; they use the session's own API key for both usage requests.
 
 ## Privacy
 

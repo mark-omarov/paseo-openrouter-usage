@@ -464,13 +464,18 @@ test("matches OpenCode sessions to the credential they actually use", async () =
     const [globalAccount] = await service.usageSource.discover({ kind: "global" });
     assert.ok(globalAccount);
 
-    const mismatched = await service.usageSource.discover({
+    const storeWins = await service.usageSource.discover({
       kind: "session",
       provider: "opencode",
       model: "openrouter/anthropic/claude-sonnet-4",
       env: { ...env, OPENROUTER_API_KEY: "sk-or-other" },
     });
-    assert.deepEqual(mismatched, []);
+    assert.equal(storeWins.length, 1);
+    assert.equal(storeWins[0]?.key, globalAccount.key);
+    const storeReport = await service.usageSource.fetch(storeWins[0]!.input);
+    assert.equal(storeReport.status, "available");
+    assert.deepEqual([...new Set(tokens)], ["Bearer sk-or-a"]);
+    tokens.length = 0;
 
     const [otherStoreAccount] = await service.usageSource.discover({
       kind: "session",
@@ -531,5 +536,59 @@ test("serializes concurrent saved-key mutations", async () => {
       apiKey: "sk-or-api",
       managementKey: "sk-or-management",
     });
+  });
+});
+
+test("keeps global management keys but suppresses them for alternate OpenCode session accounts", async () => {
+  await withTempDirs(async ({ dataHome, configHome }) => {
+    seedOpenCodeDb(join(dataHome, "opencode", "opencode.db"), [
+      {
+        id: "b",
+        integrationId: "openrouter",
+        label: "Account B",
+        value: JSON.stringify({ key: "sk-or-b" }),
+        active: 1,
+        timeUpdated: 100,
+      },
+    ]);
+    const env = { XDG_DATA_HOME: dataHome, XDG_CONFIG_HOME: configHome };
+    await mkdir(join(configHome, "paseo-openrouter-usage"), { recursive: true });
+    await writeFile(
+      resolveSavedKeysPath(env),
+      JSON.stringify({ managementKey: "sk-or-management-a" }),
+    );
+    const creditTokens: string[] = [];
+    const fetchMock: typeof fetch = async (input, init) => {
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
+      if (String(input).endsWith("/credits")) {
+        creditTokens.push(auth);
+        return new Response(
+          JSON.stringify({ data: { total_credits: 10, total_usage: 2 } }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ data: { usage: 2, limit: null, limit_remaining: null } }),
+        { status: 200 },
+      );
+    };
+    const service = createOpenRouterService({ env, fetchImpl: fetchMock });
+
+    const [globalAccount] = await service.usageSource.discover({ kind: "global" });
+    assert.ok(globalAccount);
+    await service.usageSource.fetch(globalAccount.input);
+    assert.deepEqual(creditTokens, ["Bearer sk-or-management-a"]);
+    creditTokens.length = 0;
+
+    const [sessionAccount] = await service.usageSource.discover({
+      kind: "session",
+      provider: "opencode",
+      model: "openrouter/anthropic/claude-sonnet-4",
+      env,
+    });
+    assert.ok(sessionAccount);
+    const report = await service.usageSource.fetch(sessionAccount.input);
+    assert.equal(report.status, "available");
+    assert.deepEqual(creditTokens, ["Bearer sk-or-b"]);
   });
 });

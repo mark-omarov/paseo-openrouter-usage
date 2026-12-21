@@ -243,7 +243,14 @@ export async function resolveCredentials(options: {
     return { source: "none", hasExplicitManagementKey: false };
   }
 
-  const managementKey = saved.managementKey ?? envManagementKey;
+  const managementKey =
+    options.apiKeySource === "opencode"
+      ? undefined
+      : options.apiKeySource === "env"
+        ? envManagementKey
+        : options.apiKeySource === "saved"
+          ? saved.managementKey
+          : saved.managementKey ?? envManagementKey;
   const source =
     apiKey && apiKeySource
       ? apiKeySource
