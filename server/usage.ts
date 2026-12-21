@@ -410,7 +410,7 @@ export function createOpenRouterService(options: OpenRouterServiceOptions = {}):
 
   return {
     usageSource: {
-      id: "openrouter",
+      id: "openrouter-usage",
       label: "OpenRouter",
       icon: "assets/icon.svg",
       providers: ["opencode"],
